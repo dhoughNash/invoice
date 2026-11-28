@@ -1168,10 +1168,23 @@ function App(){
       return Promise.all([fetchSessions(),fetchSettings(user.id)]);
     }).then(function(results){
       setSessions(results[0]);setSettings(results[1]);
+      openFromLink(results[0]);
     }).catch(function(err){setAppError(err.message);}).finally(function(){setDataLoading(false);});
   },[authState,user&&user.id]);
 
   function goList(){setView('list');setCurrent(null);setDuplicateFrom(null);}
+
+  // ?invoice=<id> opens that invoice (used by Stu:dio), once
+  function openFromLink(list){
+    var params=new URLSearchParams(window.location.search),id=params.get('invoice');
+    if(!id) return;
+    params.delete('invoice');
+    var rest=params.toString();
+    window.history.replaceState(null,'',window.location.pathname+(rest?'?'+rest:'')+window.location.hash);
+    var found=list.filter(function(x){return x.id===id;})[0];
+    if(found){setPage('sessions');setCurrent(found);setView('invoice');}
+    else setAppError('That invoice was not found.');
+  }
 
   function handleDuplicateSession(s){setCurrent(null);setDuplicateFrom(s);setView('form');}
 
