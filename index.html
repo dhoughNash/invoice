@@ -57,6 +57,15 @@
     .err-box { background:var(--err-bg); border:0.5px solid var(--err-bo); border-radius:var(--radius); padding:12px 14px; font-size:13px; color:var(--err); margin-bottom:14px; }
     .stats-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
     .two-col { display:grid; grid-template-columns:1fr 1fr; gap:28px; }
+    .rep-filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+    .rep-row { border-bottom:0.5px solid var(--border); }
+    .rep-row:last-child { border-bottom:none; }
+    .rep-main { display:flex; align-items:center; gap:12px; padding:12px 14px; cursor:pointer; }
+    .rep-main:hover { background:var(--card2); }
+    .rep-rank { width:22px; text-align:center; font-size:12px; color:var(--text3); font-family:var(--mono); }
+    .rep-bar { height:3px; background:var(--card2); border-radius:2px; margin-top:7px; overflow:hidden; }
+    .rep-bar > div { height:100%; background:var(--acc); }
+    .rep-sub { padding:4px 14px 12px 48px; background:var(--card2); }
     .table-scroll { overflow-x:auto; -webkit-overflow-scrolling:touch; }
     .li-total { text-align:right; min-width:108px; }
     .btn-status { min-width:98px; justify-content:center; }
@@ -575,6 +584,7 @@ var ICO_SLIDERS=['M4 6h9','M17 6h3','M13 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0','M4 12h
 var ICO_HELP=['M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0','M12 17v.01','M12 13.5a1.5 1.5 0 0 1 1 -1.5a2.6 2.6 0 1 0 -3 -4'];
 var ICO_DOWNLOAD=['M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2','M7 11l5 5l5 -5','M12 4v12'];
 var ICO_LIST=['M9 6h11','M9 12h11','M9 18h11','M5 6v.01','M5 12v.01','M5 18v.01'];
+var ICO_CHART=['M4 20h16','M7 20v-7','M12 20v-12','M17 20v-5'];
 var ICO_LOGOUT=['M14 8v-2a2 2 0 0 0 -2 -2h-7a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2 -2v-2','M9 12h12l-3 -3','M18 15l3 -3'];
 
 function AccountMenu(props){
@@ -601,6 +611,7 @@ function AccountMenu(props){
       h('div',{className:'acct-who'},h('small',null,'Signed in as'),props.email),
       h('div',{className:'menu-sep'}),
       item(ICO_LIST,'Sessions',props.onSessions,props.page==='sessions','menu-mobile-only'),
+      item(ICO_CHART,'Reports',props.onReports,props.page==='reports','menu-mobile-only'),
       item(ICO_SLIDERS,'Settings',props.onSettings,props.page==='settings'),
       item(ICO_HELP,'Help',props.onHelp,props.page==='help'),
       h('div',{className:'menu-sep'}),
@@ -1140,6 +1151,166 @@ function HelpView(props){
 }
 
 // ── ROOT APP ──────────────────────────────────────────────────────────────────
+// ── REPORTS ───────────────────────────────────────────────────────────────────
+function fmtMoney(n){ return '$'+(Math.round(n*100)/100).toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:2}); }
+function ReportsView(props){
+  var sessions=props.sessions;
+  var now=new Date();
+  var _pt=useState('year'),ptype=_pt[0],setPtype=_pt[1];
+  var _y=useState(now.getFullYear()),year=_y[0],setYear=_y[1];
+  var _q=useState(Math.floor(now.getMonth()/3)+1),quarter=_q[0],setQuarter=_q[1];
+  var _m=useState(now.getMonth()),month=_m[0],setMonth=_m[1];
+  var _st=useState('active'),statusF=_st[0],setStatusF=_st[1];
+  var _g=useState('client'),group=_g[0],setGroup=_g[1];
+  var _sk=useState('total'),sortKey=_sk[0],setSortKey=_sk[1];
+  var _sd=useState('desc'),sortDir=_sd[0],setSortDir=_sd[1];
+  var _cf=useState(''),clientF=_cf[0],setClientF=_cf[1];
+  var _sf=useState(''),svcF=_sf[0],setSvcF=_sf[1];
+  var _ex=useState({}),open=_ex[0],setOpen=_ex[1];
+
+  function key(s){ return (s||'').trim().toLowerCase(); }
+  function inPeriod(s){
+    if(ptype==='all') return true;
+    var d=new Date(s.createdAt);
+    if(d.getFullYear()!==year) return false;
+    if(ptype==='quarter') return Math.floor(d.getMonth()/3)+1===quarter;
+    if(ptype==='month') return d.getMonth()===month;
+    return true;
+  }
+  function statusOk(s){
+    if(statusF==='paid') return s.status==='paid';
+    if(statusF==='active') return s.status==='paid'||s.status==='sent';
+    return true;
+  }
+  var years={}; years[now.getFullYear()]=1;
+  sessions.forEach(function(s){ years[new Date(s.createdAt).getFullYear()]=1; });
+  var yearList=Object.keys(years).map(Number).sort(function(a,b){return b-a;});
+
+  var base=sessions.filter(function(s){return inPeriod(s)&&statusOk(s);});
+
+  // dropdown options come from the period/status slice
+  var clientOpts={}, svcOpts={};
+  base.forEach(function(s){
+    clientOpts[key(s.clientName)]=(s.clientName||'Unnamed client').trim()||'Unnamed client';
+    (s.lineItems||[]).forEach(function(i){ if(i.name) svcOpts[key(i.name)]=i.name.trim(); });
+  });
+  function byLabel(o){ return Object.keys(o).sort(function(a,b){return o[a].localeCompare(o[b]);}); }
+
+  var clients={}, services={}, invoiceIds={};
+  base.forEach(function(s){
+    var ck=key(s.clientName), cname=(s.clientName||'').trim()||'Unnamed client';
+    if(clientF&&ck!==clientF) return;
+    (s.lineItems||[]).forEach(function(i){
+      var sk=key(i.name), sname=(i.name||'').trim()||'(no name)';
+      if(svcF&&sk!==svcF) return;
+      var qty=parseFloat(i.qty)||0, amt=qty*(parseFloat(i.rate)||0);
+      var c=clients[ck]||(clients[ck]={name:cname,total:0,ids:{},sub:{}});
+      c.total+=amt; c.ids[s.id]=1;
+      var cs=c.sub[sk]||(c.sub[sk]={name:sname,total:0,qty:0}); cs.total+=amt; cs.qty+=qty;
+      var v=services[sk]||(services[sk]={name:sname,total:0,qty:0,ids:{},sub:{}});
+      v.total+=amt; v.qty+=qty; v.ids[s.id]=1;
+      var vs=v.sub[ck]||(v.sub[ck]={name:cname,total:0,qty:0}); vs.total+=amt; vs.qty+=qty;
+      invoiceIds[s.id]=1;
+    });
+  });
+  var src=group==='client'?clients:services;
+  var rows=Object.keys(src).map(function(k){
+    var r=src[k]; var cnt=Object.keys(r.ids).length;
+    return {k:k,name:r.name,total:r.total,count:cnt,avg:cnt?r.total/cnt:0,qty:r.qty,sub:Object.keys(r.sub).map(function(x){return r.sub[x];}).sort(function(a,b){return b.total-a.total;})};
+  });
+  rows.sort(function(a,b){
+    var d=sortKey==='name'?a.name.localeCompare(b.name):a[sortKey]-b[sortKey];
+    return sortDir==='asc'?d:-d;
+  });
+  var grand=rows.reduce(function(t,r){return t+r.total;},0);
+  var invCount=Object.keys(invoiceIds).length;
+  var clientCount=Object.keys(clients).length;
+
+  var periodLabel=ptype==='all'?'All time':ptype==='year'?String(year):ptype==='quarter'?'Q'+quarter+' '+year:MONTH_NAMES[month]+' '+year;
+  function sel(val,set,opts,style){
+    return h('select',{className:'inp',style:style,value:val,onChange:function(e){set(e.target.value);}},opts);
+  }
+  function lbl(t){ return h('label',{className:'lbl'},t); }
+  var ptypes=[['month','Month'],['quarter','Quarter'],['year','Year'],['all','All time']];
+  var sorts=[['total','Total $'],['count','Invoices'],['avg','Average'],['name','Name']];
+
+  return h('div',null,
+    h('div',{style:{marginBottom:18}},
+      h('h1',{style:{fontSize:20,fontWeight:600,margin:0}},'Reports'),
+      h('p',{style:{fontSize:13,color:'var(--text2)',margin:'3px 0 0'}},'Who is spending the most, and on what')
+    ),
+    h('div',{className:'card',style:{marginBottom:16}},
+      h('div',{style:{display:'flex',gap:6,flexWrap:'wrap',marginBottom:12}},
+        ptypes.map(function(p){
+          var on=ptype===p[0];
+          return h('button',{key:p[0],onClick:function(){setPtype(p[0]);},style:{padding:'6px 13px',fontSize:12,fontWeight:500,borderRadius:'var(--radius)',cursor:'pointer',border:'0.5px solid',background:on?'var(--acc-bg)':'transparent',color:on?'var(--acc)':'var(--text2)',borderColor:on?'var(--acc-bo)':'var(--border-s)'}},p[1]);
+        })
+      ),
+      h('div',{className:'rep-filters'},
+        ptype!=='all'&&h('div',null,lbl('Year'),sel(year,function(v){setYear(parseInt(v,10));},yearList.map(function(y){return h('option',{key:y,value:y},y);}))),
+        ptype==='quarter'&&h('div',null,lbl('Quarter'),sel(quarter,function(v){setQuarter(parseInt(v,10));},QUARTER_NAMES.map(function(n,i){return h('option',{key:n,value:i+1},n);}))),
+        ptype==='month'&&h('div',null,lbl('Month'),sel(month,function(v){setMonth(parseInt(v,10));},MONTH_NAMES.map(function(n,i){return h('option',{key:n,value:i},n);}))),
+        h('div',null,lbl('Invoices counted'),sel(statusF,setStatusF,[h('option',{key:'a',value:'active'},'Sent + paid'),h('option',{key:'p',value:'paid'},'Paid only'),h('option',{key:'all',value:'all'},'Everything incl. drafts')])),
+        h('div',null,lbl('Client'),sel(clientF,function(v){setClientF(v);setOpen({});},[h('option',{key:'',value:''},'All clients')].concat(byLabel(clientOpts).map(function(k){return h('option',{key:k,value:k},clientOpts[k]);})))),
+        h('div',null,lbl('Service'),sel(svcF,function(v){setSvcF(v);setOpen({});},[h('option',{key:'',value:''},'All services')].concat(byLabel(svcOpts).map(function(k){return h('option',{key:k,value:k},svcOpts[k]);}))))
+      )
+    ),
+    h('div',{className:'stats-grid',style:{marginBottom:16}},
+      [{label:periodLabel,value:fmtMoney(grand),sub:'total'},
+       {label:'Clients',value:clientCount,sub:'in period'},
+       {label:'Invoices',value:invCount,sub:'in period'}].map(function(m){
+        return h('div',{key:m.label,className:'metric'},
+          h('div',{style:{fontSize:10,color:'var(--text3)',textTransform:'uppercase',letterSpacing:1,marginBottom:4}},m.label),
+          h('div',{style:{fontSize:22,fontWeight:600,color:'var(--acc)'}},m.value),
+          h('div',{style:{fontSize:12,color:'var(--text3)',marginTop:2}},m.sub));
+      })
+    ),
+    h('div',{style:{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',marginBottom:12}},
+      h('div',{style:{display:'flex',gap:6}},
+        [['client','By client'],['service','By service']].map(function(g){
+          var on=group===g[0];
+          return h('button',{key:g[0],onClick:function(){setGroup(g[0]);setOpen({});},style:{padding:'6px 13px',fontSize:12,fontWeight:500,borderRadius:'var(--radius)',cursor:'pointer',border:'0.5px solid',background:on?'var(--acc-bg)':'transparent',color:on?'var(--acc)':'var(--text2)',borderColor:on?'var(--acc-bo)':'var(--border-s)'}},g[1]);
+        })
+      ),
+      h('div',{style:{display:'flex',gap:6,alignItems:'center'}},
+        h('span',{style:{fontSize:11,color:'var(--text3)',textTransform:'uppercase',letterSpacing:1}},'Sort'),
+        sel(sortKey,function(v){setSortKey(v);setSortDir(v==='name'?'asc':'desc');},sorts.map(function(s){return h('option',{key:s[0],value:s[0]},s[1]);}),{width:'auto'}),
+        h('button',{className:'btn btn-sec',style:{fontSize:12,padding:'7px 11px'},title:sortDir==='desc'?'High to low':'Low to high',onClick:function(){setSortDir(sortDir==='desc'?'asc':'desc');}},sortDir==='desc'?'↓ High–Low':'↑ Low–High')
+      )
+    ),
+    rows.length===0
+      ?h('div',{className:'empty'},h('div',{style:{fontSize:14}},'No invoices match these filters'))
+      :h('div',{className:'list'},
+        rows.map(function(r,idx){
+          var isOpen=!!open[r.k], pct=grand?Math.round(r.total/grand*100):0;
+          return h('div',{key:r.k,className:'rep-row'},
+            h('div',{className:'rep-main',onClick:function(){var o=Object.assign({},open);o[r.k]=!o[r.k];setOpen(o);}},
+              h('div',{className:'rep-rank'},idx+1),
+              h('div',{style:{flex:1,minWidth:0}},
+                h('div',{style:{fontWeight:600,fontSize:14,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}},r.name),
+                h('div',{style:{fontSize:12,color:'var(--text3)',marginTop:2}},r.count+' invoice'+(r.count===1?'':'s')+' · avg '+fmtMoney(r.avg)+(group==='service'?' · qty '+r.qty:'')),
+                h('div',{className:'rep-bar'},h('div',{style:{width:pct+'%'}}))
+              ),
+              h('div',{style:{textAlign:'right'}},
+                h('div',{style:{fontSize:16,fontWeight:600,color:'var(--acc)'}},fmtMoney(r.total)),
+                h('div',{style:{fontSize:11,color:'var(--text3)'}},pct+'%')
+              ),
+              h('div',{style:{color:'var(--text3)',fontSize:12,width:14,textAlign:'center'}},isOpen?'▾':'▸')
+            ),
+            isOpen&&h('div',{className:'rep-sub'},
+              h('div',{style:{fontSize:10,textTransform:'uppercase',letterSpacing:1,color:'var(--text3)',marginBottom:6}},group==='client'?'Spent on':'Bought by'),
+              r.sub.map(function(x){
+                return h('div',{key:x.name,style:{display:'flex',justifyContent:'space-between',gap:10,fontSize:13,padding:'4px 0'}},
+                  h('span',{style:{color:'var(--text2)'}},x.name+(x.qty?'  ×'+x.qty:'')),
+                  h('span',{style:{fontWeight:600}},fmtMoney(x.total)));
+              })
+            )
+          );
+        })
+      )
+  );
+}
+
 function App(){
   var _a=useState('loading'),authState=_a[0],setAuthState=_a[1];
   var _u=useState(null),user=_u[0],setUser=_u[1];
@@ -1249,7 +1420,7 @@ function App(){
   }
   if(authState==='unauthenticated') return h(LoginScreen,null);
 
-  var TABS=[{id:'sessions',label:'Sessions'}];
+  var TABS=[{id:'sessions',label:'Sessions'},{id:'reports',label:'Reports'}];
   return h('div',null,
     appError&&h('div',{style:{background:'var(--err-bg)',borderBottom:'0.5px solid var(--err-bo)',padding:'10px 20px',fontSize:13,color:'var(--err)',display:'flex',alignItems:'center',justifyContent:'space-between'}},
       'Error: '+appError,
@@ -1265,13 +1436,14 @@ function App(){
           return h('button',{key:t.id,onClick:function(){setPage(t.id);goList();window.scrollTo(0,0);},style:{padding:'6px 13px',fontSize:12,fontWeight:500,borderRadius:'var(--radius)',cursor:'pointer',border:'0.5px solid',background:page===t.id?'var(--acc-bg)':'transparent',color:page===t.id?'var(--acc)':'var(--text2)',borderColor:page===t.id?'var(--acc-bo)':'transparent'}},t.label);
         })
       ),
-      h(AccountMenu,{email:user.email,page:page,onSessions:function(){setPage('sessions');goList();window.scrollTo(0,0);},onExport:function(){setExportOpen(true);},onSettings:function(){setPage('settings');goList();window.scrollTo(0,0);},onHelp:function(){setPage('help');goList();window.scrollTo(0,0);},onSignOut:function(){sb.auth.signOut();}})
+      h(AccountMenu,{email:user.email,page:page,onSessions:function(){setPage('sessions');goList();window.scrollTo(0,0);},onReports:function(){setPage('reports');goList();window.scrollTo(0,0);},onExport:function(){setExportOpen(true);},onSettings:function(){setPage('settings');goList();window.scrollTo(0,0);},onHelp:function(){setPage('help');goList();window.scrollTo(0,0);},onSignOut:function(){sb.auth.signOut();}})
     ),
     exportOpen&&h(ExportDialog,{sessions:sessions,onClose:function(){setExportOpen(false);},onRun:function(list,label){setExportOpen(false);runExport(list,label);}}),
     h('div',{className:'main'},
       page==='sessions'&&view==='list'&&h(SessionsView,{sessions:sessions,onNew:function(){setCurrent(null);setDuplicateFrom(null);setView('form');},onEdit:function(s){setCurrent(s);setDuplicateFrom(null);setView('form');},onView:function(s){setCurrent(s);setView('invoice');},onDelete:handleDeleteSession,onStatus:handleStatusChange,onDuplicate:handleDuplicateSession,onClearExport:handleClearExport}),
       page==='sessions'&&view==='form'&&h(SessionForm,{session:current,settings:settings,nextInvoice:genInv(sessions),duplicateFrom:duplicateFrom,onCancel:goList,onSave:handleSaveSession,onStatus:handleStatusChange}),
       page==='sessions'&&view==='invoice'&&current&&h(InvoiceView,{session:current,settings:settings,onBack:goList,onEdit:function(){setView('form');},onPrintInvoice:function(){openPrintInvoice(current,settings);},onPrintWFH:function(){openPrintWFH(current);},onEmail:function(){openMailto(current,settings);},onStatus:handleStatusChange}),
+      page==='reports'&&h(ReportsView,{sessions:sessions}),
       page==='help'&&h(HelpView,{onBack:function(){setPage('sessions');goList();}}),
       page==='settings'&&h(SettingsView,{settings:settings,onSave:handleSaveSettings,userEmail:user.email,onLogout:function(){sb.auth.signOut();}})
     )
